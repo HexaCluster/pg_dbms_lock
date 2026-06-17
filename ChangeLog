@@ -1,3 +1,10 @@
+2026-06-17: Version 2.0
+
+  - Add compatibility with pg_background v2+ API. Thanks to Devrim Gunduz
+    for the report.
+  - Prevent psql command to use .psqlrc
+  - Fix tag in META.json file
+
 2023-12-03: Version 1.0
 
   - Initial release

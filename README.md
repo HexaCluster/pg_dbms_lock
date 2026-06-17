@@ -295,5 +295,5 @@ CALL DBMS_LOCK.SLEEP(0.70);
 
 This extension is free software distributed under the PostgreSQL License.
 
-    Copyright (c) 2023 HexaCluster Corp.
+    Copyright (c) 2023-2026 HexaCluster Corp.
 
