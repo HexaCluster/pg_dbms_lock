@@ -1,12 +1,14 @@
- action  | session | ?column? 
----------+---------+----------
- started |       1 | 
- ended   |       1 | 00:00:05
- started |       2 | 
- ended   |       2 | 00:00:02
- started |       3 | 
- ended   |       3 | 00:00:03
-(6 rows)
+ session | lock_held | waited_for_exclusive 
+---------+-----------+----------------------
+       1 | t         | 
+       2 | t         | t
+       3 | t         | t
+(3 rows)
+
+ shared_locks_overlap 
+----------------------
+ t
+(1 row)
 
  objid | mode 
 -------+------
