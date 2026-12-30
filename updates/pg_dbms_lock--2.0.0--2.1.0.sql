@@ -150,7 +150,10 @@ BEGIN
 	return 3;
     END IF;
 
-    IF EXISTS (SELECT objid FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objid = id AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) THEN
+    -- An advisory lock taken with a single bigint key is stored with the high
+    -- 32 bits of the key in classid, the low 32 bits in objid and objsubid = 1.
+    -- Other advisory locks with the same objid must be ignored.
+    IF EXISTS (SELECT objid FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid::bigint = ((id::bigint >> 32) & 4294967295) AND objid::bigint = (id::bigint & 4294967295) AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) THEN
         RAISE WARNING 'Already own lock specified by id or lockhandle';
         RETURN 4;
     END IF;
@@ -230,7 +233,10 @@ BEGIN
 	return 3;
     END IF;
 
-    IF EXISTS (SELECT objid FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objid = lockhandle::integer) THEN
+    -- An advisory lock taken with a single bigint key is stored with the high
+    -- 32 bits of the key in classid, the low 32 bits in objid and objsubid = 1.
+    -- Other advisory locks with the same objid must be ignored.
+    IF EXISTS (SELECT objid FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = 0 AND objid = lockhandle::integer AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) THEN
         RAISE WARNING 'Already own lock specified by id or lockhandle';
         RETURN 4;
     END IF;
@@ -283,9 +289,10 @@ BEGIN
 	return 3;
     END IF;
 
-    -- Search if this is a shared advisory lock or not
+    -- Search if this is a shared advisory lock or not, only among the locks
+    -- of this session taken with the same single bigint key.
     SELECT (CASE WHEN mode = 'ShareLock' THEN true ELSE false END) INTO is_shared
-	FROM pg_locks WHERE objid = id AND locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database());
+	FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted AND classid::bigint = ((id::bigint >> 32) & 4294967295) AND objid::bigint = (id::bigint & 4294967295) AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database());
     IF NOT FOUND THEN
         -- The lock is not owned
         RAISE WARNING 'Do not own lock %; cannot release', id;
@@ -330,9 +337,10 @@ BEGIN
 	return 5;
     END IF;
 
-    -- Search if this is a shared advisory lock or not
+    -- Search if this is a shared advisory lock or not, only among the locks
+    -- of this session taken with the same single bigint key.
     SELECT (CASE WHEN mode = 'ShareLock' THEN true ELSE false END) INTO is_shared
-	FROM pg_locks WHERE objid = lockhandle::integer AND locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database());
+	FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted AND classid = 0 AND objid = lockhandle::integer AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database());
     IF NOT FOUND THEN
         -- The lock is not owned
         RAISE WARNING 'Do not own lock %; cannot release', lockhandle;
