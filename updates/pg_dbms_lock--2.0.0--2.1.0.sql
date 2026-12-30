@@ -1,3 +1,8 @@
+-- The expiration date was stored without time zone and compared in the time
+-- zone of each session. The existing values are converted using the time zone
+-- of the session that executes this script.
+ALTER TABLE dbms_lock.dbms_lock_allocated ALTER COLUMN expiration TYPE timestamp(0) with time zone;
+
 CREATE OR REPLACE FUNCTION dbms_lock.register_named_lock(
 	p_name varchar,				-- Name of the lock
 	p_expiration_secs integer)		-- Number of seconds before expiration

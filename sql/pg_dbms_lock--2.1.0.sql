@@ -5,7 +5,7 @@
 CREATE TABLE dbms_lock.dbms_lock_allocated (
 	name varchar(128) PRIMARY KEY,		-- Name of the lock
 	lockid bigint,				-- Lock identifier number
-	expiration timestamp(0)			-- Planned lock expiration date
+	expiration timestamp(0) with time zone	-- Planned lock expiration date
 );
 COMMENT ON TABLE dbms_lock.dbms_lock_allocated
     IS 'Describes user-allocated named locks.';
