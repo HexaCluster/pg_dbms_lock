@@ -13,6 +13,7 @@ CREATE OR REPLACE FUNCTION dbms_lock.register_named_lock(
 DECLARE
     v_lockid bigint;
     start_id bigint := 1073741824; -- Lock ids associated to lock name must be taken from this value
+    last_id bigint := 1999999999;  -- up to this value
 BEGIN
     -- Only one session at a time can search for a lock id and register it,
     -- otherwise two names could receive the same lock id. The lock is
@@ -27,6 +28,20 @@ BEGIN
 	SELECT max(lockid) + 1 INTO v_lockid FROM dbms_lock.dbms_lock_allocated;
 	IF v_lockid IS NULL THEN
 	    v_lockid := start_id;
+	ELSIF v_lockid > last_id THEN
+	    -- The end of the range is reached, reuse the first lock id
+	    -- that is not registered anymore.
+	    IF NOT EXISTS (SELECT 1 FROM dbms_lock.dbms_lock_allocated WHERE lockid = start_id) THEN
+		v_lockid := start_id;
+	    ELSE
+		SELECT min(a.lockid) + 1 INTO v_lockid
+		    FROM dbms_lock.dbms_lock_allocated a
+		    WHERE a.lockid >= start_id AND a.lockid < last_id
+			AND NOT EXISTS (SELECT 1 FROM dbms_lock.dbms_lock_allocated b WHERE b.lockid = a.lockid + 1);
+	    END IF;
+	    IF v_lockid IS NULL THEN
+		RAISE EXCEPTION 'no more lock identifier available in the range % to %', start_id, last_id;
+	    END IF;
 	END IF;
 	INSERT INTO dbms_lock.dbms_lock_allocated
 	    VALUES (p_name, v_lockid, clock_timestamp() + (p_expiration_secs::text || ' seconds')::interval);
