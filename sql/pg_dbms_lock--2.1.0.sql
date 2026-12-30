@@ -314,8 +314,8 @@ BEGIN
 	FROM pg_locks WHERE objid = id AND locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database());
     IF NOT FOUND THEN
         -- The lock is not owned
-        RAISE WARNING 'parameter error';
-        RETURN 3;
+        RAISE WARNING 'Do not own lock %; cannot release', id;
+        RETURN 4;
     END IF;
 
     IF is_shared THEN

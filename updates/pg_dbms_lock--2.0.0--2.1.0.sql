@@ -247,3 +247,44 @@ BEGIN
 
 END;
 $$;
+
+CREATE OR REPLACE FUNCTION dbms_lock.release(
+	id integer				-- Numeric identifier of the lock
+) RETURNS integer
+    LANGUAGE PLPGSQL
+    AS $$
+DECLARE
+    ret boolean := false;
+    is_shared boolean;
+    start_id int := 1073741824;
+BEGIN
+    IF id >= start_id THEN
+	RAISE NOTICE 'Parameter error';
+	return 3;
+    END IF;
+
+    -- Search if this is a shared advisory lock or not
+    SELECT (CASE WHEN mode = 'ShareLock' THEN true ELSE false END) INTO is_shared
+	FROM pg_locks WHERE objid = id AND locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database());
+    IF NOT FOUND THEN
+        -- The lock is not owned
+        RAISE WARNING 'Do not own lock %; cannot release', id;
+        RETURN 4;
+    END IF;
+
+    IF is_shared THEN
+        SELECT pg_advisory_unlock_shared(id) INTO ret;
+    ELSE
+        SELECT pg_advisory_unlock(id) INTO ret;
+    END IF;
+    IF ret THEN
+	-- Success
+        RETURN 0;
+    END IF;
+
+    -- The lock is not owned
+    RAISE WARNING 'Do not own lock %; cannot release', id;
+    RETURN 4;
+
+END;
+$$;
