@@ -1,0 +1,28 @@
+TRUNCATE TABLE
+ lockhandle 
+------------
+ 1073741824
+(1 row)
+
+ lockhandle 
+------------
+ 1073741825
+(1 row)
+
+ pg_sleep 
+----------
+ 
+(1 row)
+
+SET
+psql:test/sql/expired.sql:19: NOTICE:  expired_a => 1073741824
+psql:test/sql/expired.sql:19: NOTICE:  expired_b => 1073741825
+DO
+RESET
+   name    |   lockid   
+-----------+------------
+ expired_a | 1073741824
+ expired_b | 1073741825
+(2 rows)
+
+TRUNCATE TABLE
