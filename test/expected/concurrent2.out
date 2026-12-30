@@ -1,0 +1,17 @@
+ lockhandle 
+------------
+ 1073741824
+(1 row)
+
+ lockhandle 
+------------
+ 1073741825
+(1 row)
+
+       name       |   lockid   
+------------------+------------
+ concurrent_other | 1073741824
+ concurrent_job   | 1073741825
+(2 rows)
+
+TRUNCATE TABLE
