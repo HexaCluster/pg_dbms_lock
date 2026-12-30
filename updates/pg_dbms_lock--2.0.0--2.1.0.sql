@@ -112,3 +112,138 @@ BEGIN
     END;
 END;
 $$;
+
+CREATE OR REPLACE FUNCTION dbms_lock.request(
+	id integer,				-- Numeric identifier of the lock
+	lockmode integer DEFAULT 6,			-- Locking mode requested for lock
+	timeout integer DEFAULT 32767,			-- Time in seconds to wait for successful conversion
+	release_on_commit boolean DEFAULT false		-- If TRUE, release lock automatically on COMMIT or ROLLBACK
+) RETURNS integer
+    LANGUAGE PLPGSQL
+    AS $$
+DECLARE
+    t_start timestamp with time zone := clock_timestamp();
+    ret boolean := false;
+    start_id int := 1073741824; -- Lock ids associated to lock name must be taken from this value
+BEGIN
+    IF id >= start_id THEN
+	RAISE NOTICE 'Parameter error';
+	return 3;
+    END IF;
+
+    -- We only support Exclusive and Shared locks
+    IF lockmode != 6 and lockmode != 4 THEN
+	RAISE NOTICE 'the DBMS_LOCK lock mode % is not supported', lockmode;
+	RETURN 3;
+    END IF;
+
+    -- Limit timeout possibility to MAXWAIT
+    IF timeout > 32767 THEN
+	RAISE NOTICE 'Parameter error';
+	return 3;
+    END IF;
+
+    IF EXISTS (SELECT objid FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objid = id AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) THEN
+        RAISE WARNING 'Already own lock specified by id or lockhandle';
+        RETURN 4;
+    END IF;
+    
+    LOOP
+	IF release_on_commit THEN
+	    IF lockmode = 4 THEN
+	        SELECT pg_try_advisory_xact_lock_shared(id) INTO ret;
+	    ELSE
+	        SELECT pg_try_advisory_xact_lock(id) INTO ret;
+	    END IF;
+	ELSE
+	    IF lockmode = 4 THEN
+	        SELECT pg_try_advisory_lock_shared(id) INTO ret;
+	    ELSE
+	        SELECT pg_try_advisory_lock(id) INTO ret;
+	    END IF;
+	END IF;
+        IF ret THEN
+	    -- Success
+            RETURN 0;
+        END IF;
+
+        IF (clock_timestamp() > t_start + (timeout||' seconds')::interval) THEN
+            -- The timeout exceeding
+	    RAISE WARNING 'Could not acquire advisory lock in % seconds', timeout;
+	    RETURN 1;
+        END IF;
+
+	-- The lock cannot be held, wait 10 ms and retry
+        PERFORM pg_sleep(0.01);
+    END LOOP;
+
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION dbms_lock.request(
+	lockhandle varchar,				-- Numeric identifier of the lock
+	lockmode integer DEFAULT 6,			-- Locking mode requested for lock
+	timeout integer DEFAULT 32767,			-- Time in seconds to wait for successful conversion
+	release_on_commit boolean DEFAULT false		-- If TRUE, release lock automatically on COMMIT or ROLLBACK
+) RETURNS integer
+    LANGUAGE PLPGSQL
+    AS $$
+DECLARE
+    t_start timestamp with time zone := clock_timestamp();
+    ret boolean := false;
+    start_id int := 1073741824; -- Lock ids associated to lock name must be taken from this value
+BEGIN
+    IF lockhandle::integer < start_id THEN
+	RAISE NOTICE 'Illegal lock handle';
+	return 5;
+    END IF;
+
+    -- We only support Exclusive and Shared locks
+    IF lockmode != 6 and lockmode != 4 THEN
+	RAISE NOTICE 'the DBMS_LOCK lock mode % is not supported', lockmode;
+	RETURN 3;
+    END IF;
+
+    -- Limit timeout possibility to MAXWAIT
+    IF timeout > 32767 THEN
+	RAISE NOTICE 'Parameter error';
+	return 3;
+    END IF;
+
+    IF EXISTS (SELECT objid FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objid = lockhandle::integer) THEN
+        RAISE WARNING 'Already own lock specified by id or lockhandle';
+        RETURN 4;
+    END IF;
+
+    LOOP
+	IF release_on_commit THEN
+	    IF lockmode = 4 THEN
+	        SELECT pg_try_advisory_xact_lock_shared(lockhandle::integer) INTO ret;
+	    ELSE
+	        SELECT pg_try_advisory_xact_lock(lockhandle::integer) INTO ret;
+	    END IF;
+	ELSE
+	    IF lockmode = 4 THEN
+	        SELECT pg_try_advisory_lock_shared(lockhandle::integer) INTO ret;
+	    ELSE
+	        SELECT pg_try_advisory_lock(lockhandle::integer) INTO ret;
+	    END IF;
+	END IF;
+
+        IF ret THEN
+	    -- Success
+            RETURN 0;
+        END IF;
+
+        IF (clock_timestamp() > t_start + (timeout||' seconds')::interval) THEN
+            -- The timeout exceeding
+	    RAISE WARNING 'Could not acquire advisory lock in % seconds', timeout;
+	    RETURN 1;
+        END IF;
+
+	-- The lock cannot be held, wait 10 ms and retry
+        PERFORM pg_sleep(0.01);
+    END LOOP;
+
+END;
+$$;

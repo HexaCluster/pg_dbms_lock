@@ -172,7 +172,7 @@ BEGIN
 
     -- We only support Exclusive and Shared locks
     IF lockmode != 6 and lockmode != 4 THEN
-	RAISE NOTICE 'the DBMS_LOCK lock mode %d is not supported', lock_mode;
+	RAISE NOTICE 'the DBMS_LOCK lock mode % is not supported', lockmode;
 	RETURN 3;
     END IF;
 
@@ -243,7 +243,7 @@ BEGIN
 
     -- We only support Exclusive and Shared locks
     IF lockmode != 6 and lockmode != 4 THEN
-	RAISE NOTICE 'the DBMS_LOCK lock mode %d is not supported', lock_mode;
+	RAISE NOTICE 'the DBMS_LOCK lock mode % is not supported', lockmode;
 	RETURN 3;
     END IF;
 
