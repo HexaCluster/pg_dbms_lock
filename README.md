@@ -36,7 +36,9 @@ For instance, user locks can be used to do the following:
 
 ## [Installation](#installation)
 
-To be able to run this extension, your PostgreSQL version must support extensions (>= 9.1) and the [pg_background](https://github.com/vibhorkum/pg_background) extension must be created in each database where you planned to use `pg_dbms_lock`.
+To be able to run this extension you need PostgreSQL 14 or later and the [pg_background](https://github.com/vibhorkum/pg_background) extension version 2.0 or later, which must be created in each database where you planned to use `pg_dbms_lock`.
+
+Since version 2.0, `dbms_lock.allocate_unique()` uses the API of pg_background 2.0, which supports PostgreSQL 14 and later only. On an older PostgreSQL release, or with an older pg_background, the named locks can not be allocated: use version 1.0 of `pg_dbms_lock` with a pg_background release prior to 2.0.
 
 To install the extension execute
 ```
