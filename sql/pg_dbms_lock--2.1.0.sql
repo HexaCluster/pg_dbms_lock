@@ -236,7 +236,13 @@ DECLARE
     ret boolean := false;
     start_id int := 1073741824; -- Lock ids associated to lock name must be taken from this value
 BEGIN
-    IF lockhandle::integer < start_id THEN
+    -- A lock handle is a lock id returned by ALLOCATE_UNIQUE(), verify that
+    -- this is a number before it is used as an integer.
+    IF lockhandle !~ '^[0-9]{1,10}$' THEN
+	RAISE NOTICE 'Illegal lock handle';
+	return 5;
+    END IF;
+    IF lockhandle::bigint < start_id OR lockhandle::bigint > 2147483647 THEN
 	RAISE NOTICE 'Illegal lock handle';
 	return 5;
     END IF;
@@ -349,7 +355,13 @@ DECLARE
     is_shared boolean;
     start_id int := 1073741824; -- Lock ids associated to lock name must be taken from this value
 BEGIN
-    IF lockhandle::integer < start_id THEN
+    -- A lock handle is a lock id returned by ALLOCATE_UNIQUE(), verify that
+    -- this is a number before it is used as an integer.
+    IF lockhandle !~ '^[0-9]{1,10}$' THEN
+	RAISE NOTICE 'Illegal lock handle';
+	return 5;
+    END IF;
+    IF lockhandle::bigint < start_id OR lockhandle::bigint > 2147483647 THEN
 	RAISE NOTICE 'Illegal lock handle';
 	return 5;
     END IF;

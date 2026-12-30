@@ -193,7 +193,13 @@ DECLARE
     ret boolean := false;
     start_id int := 1073741824; -- Lock ids associated to lock name must be taken from this value
 BEGIN
-    IF lockhandle::integer < start_id THEN
+    -- A lock handle is a lock id returned by ALLOCATE_UNIQUE(), verify that
+    -- this is a number before it is used as an integer.
+    IF lockhandle !~ '^[0-9]{1,10}$' THEN
+	RAISE NOTICE 'Illegal lock handle';
+	return 5;
+    END IF;
+    IF lockhandle::bigint < start_id OR lockhandle::bigint > 2147483647 THEN
 	RAISE NOTICE 'Illegal lock handle';
 	return 5;
     END IF;
@@ -284,6 +290,54 @@ BEGIN
 
     -- The lock is not owned
     RAISE WARNING 'Do not own lock %; cannot release', id;
+    RETURN 4;
+
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION dbms_lock.release(
+	lockhandle varchar			-- Handle for lock returned by ALLOCATE_UNIQUE
+) RETURNS integer
+    LANGUAGE PLPGSQL
+    AS $$
+DECLARE
+    ret boolean := false;
+    is_shared boolean;
+    start_id int := 1073741824; -- Lock ids associated to lock name must be taken from this value
+BEGIN
+    -- A lock handle is a lock id returned by ALLOCATE_UNIQUE(), verify that
+    -- this is a number before it is used as an integer.
+    IF lockhandle !~ '^[0-9]{1,10}$' THEN
+	RAISE NOTICE 'Illegal lock handle';
+	return 5;
+    END IF;
+    IF lockhandle::bigint < start_id OR lockhandle::bigint > 2147483647 THEN
+	RAISE NOTICE 'Illegal lock handle';
+	return 5;
+    END IF;
+
+    -- Search if this is a shared advisory lock or not
+    SELECT (CASE WHEN mode = 'ShareLock' THEN true ELSE false END) INTO is_shared
+	FROM pg_locks WHERE objid = lockhandle::integer AND locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database());
+    IF NOT FOUND THEN
+        -- The lock is not owned
+        RAISE WARNING 'Do not own lock %; cannot release', lockhandle;
+        RETURN 4;
+    END IF;
+
+    IF is_shared THEN
+        SELECT pg_advisory_unlock_shared(lockhandle::integer) INTO ret;
+    ELSE
+        SELECT pg_advisory_unlock(lockhandle::integer) INTO ret;
+    END IF;
+
+    IF ret THEN
+	-- Success
+        RETURN 0;
+    END IF;
+
+    -- The lock is not owned
+    RAISE WARNING 'Do not own lock %; cannot release', lockhandle::integer;
     RETURN 4;
 
 END;
