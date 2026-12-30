@@ -126,6 +126,13 @@ DECLARE
     ret boolean := false;
     start_id int := 1073741824; -- Lock ids associated to lock name must be taken from this value
 BEGIN
+    -- A NULL value is not a valid parameter, the comparisons below would
+    -- not catch it.
+    IF id IS NULL OR lockmode IS NULL OR timeout IS NULL OR release_on_commit IS NULL THEN
+	RAISE NOTICE 'Parameter error';
+	return 3;
+    END IF;
+
     IF id >= start_id THEN
 	RAISE NOTICE 'Parameter error';
 	return 3;
@@ -195,13 +202,20 @@ DECLARE
 BEGIN
     -- A lock handle is a lock id returned by ALLOCATE_UNIQUE(), verify that
     -- this is a number before it is used as an integer.
-    IF lockhandle !~ '^[0-9]{1,10}$' THEN
+    IF lockhandle IS NULL OR lockhandle !~ '^[0-9]{1,10}$' THEN
 	RAISE NOTICE 'Illegal lock handle';
 	return 5;
     END IF;
     IF lockhandle::bigint < start_id OR lockhandle::bigint > 2147483647 THEN
 	RAISE NOTICE 'Illegal lock handle';
 	return 5;
+    END IF;
+
+    -- A NULL value is not a valid parameter, the comparisons below would
+    -- not catch it.
+    IF lockmode IS NULL OR timeout IS NULL OR release_on_commit IS NULL THEN
+	RAISE NOTICE 'Parameter error';
+	return 3;
     END IF;
 
     -- We only support Exclusive and Shared locks
@@ -264,7 +278,7 @@ DECLARE
     is_shared boolean;
     start_id int := 1073741824;
 BEGIN
-    IF id >= start_id THEN
+    IF id IS NULL OR id >= start_id THEN
 	RAISE NOTICE 'Parameter error';
 	return 3;
     END IF;
@@ -307,7 +321,7 @@ DECLARE
 BEGIN
     -- A lock handle is a lock id returned by ALLOCATE_UNIQUE(), verify that
     -- this is a number before it is used as an integer.
-    IF lockhandle !~ '^[0-9]{1,10}$' THEN
+    IF lockhandle IS NULL OR lockhandle !~ '^[0-9]{1,10}$' THEN
 	RAISE NOTICE 'Illegal lock handle';
 	return 5;
     END IF;
