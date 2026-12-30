@@ -27,6 +27,36 @@ COMMENT ON PROCEDURE dbms_lock.sleep(double precision)
 REVOKE ALL ON PROCEDURE dbms_lock.sleep FROM PUBLIC;
 
 ----
+-- Internal function executed by the background worker launched by
+-- dbms_lock.allocate_unique(), it must not be called directly. The named
+-- lock is registered and the expired ones are removed in the transaction
+-- of the worker, so that no row of dbms_lock.dbms_lock_allocated stays
+-- locked by the transaction of the caller.
+----
+CREATE OR REPLACE FUNCTION dbms_lock.register_named_lock(
+	p_name varchar,				-- Name of the lock
+	p_lockid bigint,			-- Lock identifier number
+	p_expiration_secs integer)		-- Number of seconds before expiration
+    RETURNS bigint
+    SET search_path = pg_catalog, pg_temp
+    LANGUAGE PLPGSQL
+    AS $$
+BEGIN
+    INSERT INTO dbms_lock.dbms_lock_allocated
+	VALUES (p_name, p_lockid, clock_timestamp() + (p_expiration_secs::text || ' seconds')::interval)
+	ON CONFLICT (name) DO UPDATE SET expiration = EXCLUDED.expiration;
+
+    -- Cleanup named locks that have expired
+    DELETE FROM dbms_lock.dbms_lock_allocated WHERE expiration < clock_timestamp();
+
+    RETURN p_lockid;
+END;
+$$;
+
+COMMENT ON FUNCTION dbms_lock.register_named_lock(varchar, bigint, integer)
+    IS 'Internal function used by dbms_lock.allocate_unique(), do not call it directly.';
+
+----
 -- DBMS_LOCK.ALLOCATE_UNIQUE
 ----
 CREATE OR REPLACE PROCEDURE dbms_lock.allocate_unique (
@@ -43,7 +73,6 @@ DECLARE
     lockhandle_id int;
     lockcookie_id bigint;
     lockpid int;
-    expire_date timestamp;
     start_id int := 1073741824; -- Lock ids associated to lock name must be taken from this value
 BEGIN
     IF lockname IS NULL THEN
@@ -62,9 +91,6 @@ BEGIN
     END IF;
 
     BEGIN
-	-- Set the expire date
-	expire_date = clock_timestamp() + (expiration_secs::text || ' seconds')::interval;
-
 	-- Verify if the lockhandle already exists
         SELECT lockid INTO lockhandle_id FROM dbms_lock.dbms_lock_allocated WHERE name = lockname;
 
@@ -76,19 +102,16 @@ BEGIN
             END IF;
         END IF;
     
-        -- Create an entry in the dbms_lock.dbms_lock_allocated table
-        -- that will be completed by the call to dbms_lock.request
-        query := format('INSERT INTO dbms_lock.dbms_lock_allocated VALUES (%L, %s, %L) ON CONFLICT (name) DO UPDATE SET expiration = %L', lockname, lockhandle_id, expire_date::timestamp(0), expire_date::timestamp(0));
+        -- Create or refresh the entry in the dbms_lock.dbms_lock_allocated
+        -- table and remove the expired ones, in an autonomous transaction.
+        query := format('SELECT dbms_lock.register_named_lock(%L::pg_catalog.varchar, %L::pg_catalog.int8, %L::pg_catalog.int4)', lockname, lockhandle_id, expiration_secs);
         query := format('SELECT (h).pid, (h).cookie FROM %I.pg_background_launch(%L::pg_catalog.text, 0) as h', bgschema, query);
         EXECUTE query INTO lockpid, lockcookie_id;
-        query := format('SELECT * FROM %I.pg_background_result(%s::pg_catalog.int4, %s::pg_catalog.int8) as (result pg_catalog.text)', bgschema, lockpid, lockcookie_id);
+        query := format('SELECT * FROM %I.pg_background_result(%s::pg_catalog.int4, %s::pg_catalog.int8) as (result pg_catalog.int8)', bgschema, lockpid, lockcookie_id);
         EXECUTE query;
 
 	-- Set output parameter
 	lockhandle := lockhandle_id::varchar;
-
-	-- Cleanup named locks that have expired
-        DELETE FROM dbms_lock.dbms_lock_allocated WHERE expiration < clock_timestamp();
     EXCEPTION
       WHEN OTHERS THEN
         RAISE EXCEPTION 'cannot register named dbms_lock advisory lock (%) into table dbms_lock.dbms_lock_allocated: %', lockname, SQLERRM;
@@ -336,3 +359,5 @@ GRANT USAGE ON SCHEMA dbms_lock TO PUBLIC;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA dbms_lock TO PUBLIC;
 GRANT EXECUTE ON ALL PROCEDURES IN SCHEMA dbms_lock TO PUBLIC;
 GRANT SELECT ON TABLE dbms_lock.dbms_lock_allocated TO PUBLIC;
+-- Internal function, only for the owner of the extension
+REVOKE ALL ON FUNCTION dbms_lock.register_named_lock FROM PUBLIC;
