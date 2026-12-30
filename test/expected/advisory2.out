@@ -1,0 +1,84 @@
+ pg_advisory_lock 
+------------------
+ 
+(1 row)
+
+ request 
+---------
+       0
+(1 row)
+
+ release 
+---------
+       0
+(1 row)
+
+ pg_advisory_unlock 
+--------------------
+ t
+(1 row)
+
+ pg_advisory_lock 
+------------------
+ 
+(1 row)
+
+ request 
+---------
+       0
+(1 row)
+
+ release 
+---------
+       0
+(1 row)
+
+ pg_advisory_unlock 
+--------------------
+ t
+(1 row)
+
+ request 
+---------
+       0
+(1 row)
+
+ release 
+---------
+       0
+(1 row)
+
+ request 
+---------
+       0
+(1 row)
+
+ release 
+---------
+       0
+(1 row)
+
+ request 
+---------
+       0
+(1 row)
+
+psql:test/sql/advisory2.sql:24: WARNING:  Already own lock specified by id or lockhandle
+ request 
+---------
+       4
+(1 row)
+
+ release 
+---------
+       0
+(1 row)
+
+ classid | objid | objsubid | mode 
+---------+-------+----------+------
+(0 rows)
+
+ classid | objid | objsubid | mode 
+---------+-------+----------+------
+(0 rows)
+

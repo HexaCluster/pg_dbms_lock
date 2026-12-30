@@ -1,0 +1,33 @@
+TRUNCATE TABLE
+SET
+ lockhandle 
+------------
+ 1073741824
+(1 row)
+
+SET
+ lockhandle 
+------------
+ 1073741825
+(1 row)
+
+      name      |   lockid   
+----------------+------------
+ timezone_job   | 1073741824
+ timezone_other | 1073741825
+(2 rows)
+
+SET
+ lockhandle 
+------------
+ 1073741824
+(1 row)
+
+      name      |   lockid   | expire_in_one_hour 
+----------------+------------+--------------------
+ timezone_job   | 1073741824 | t
+ timezone_other | 1073741825 | t
+(2 rows)
+
+RESET
+TRUNCATE TABLE

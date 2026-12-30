@@ -1,0 +1,66 @@
+SET
+psql:test/sql/null.sql:5: NOTICE:  Parameter error
+ request 
+---------
+       3
+(1 row)
+
+psql:test/sql/null.sql:6: NOTICE:  Parameter error
+ request 
+---------
+       3
+(1 row)
+
+psql:test/sql/null.sql:7: NOTICE:  Parameter error
+ request 
+---------
+       3
+(1 row)
+
+psql:test/sql/null.sql:8: NOTICE:  Parameter error
+ request 
+---------
+       3
+(1 row)
+
+psql:test/sql/null.sql:9: NOTICE:  Illegal lock handle
+ request 
+---------
+       5
+(1 row)
+
+psql:test/sql/null.sql:10: NOTICE:  Parameter error
+ request 
+---------
+       3
+(1 row)
+
+psql:test/sql/null.sql:11: NOTICE:  Parameter error
+ request 
+---------
+       3
+(1 row)
+
+psql:test/sql/null.sql:12: NOTICE:  Parameter error
+ request 
+---------
+       3
+(1 row)
+
+psql:test/sql/null.sql:13: NOTICE:  Parameter error
+ release 
+---------
+       3
+(1 row)
+
+psql:test/sql/null.sql:14: NOTICE:  Illegal lock handle
+ release 
+---------
+       5
+(1 row)
+
+RESET
+ objid | mode 
+-------+------
+(0 rows)
+
