@@ -1,0 +1,34 @@
+TRUNCATE TABLE
+INSERT 0 1
+ lockhandle 
+------------
+ 1073741824
+(1 row)
+
+ lockhandle 
+------------
+ 1073741825
+(1 row)
+
+INSERT 0 1
+ lockhandle 
+------------
+ 1073741826
+(1 row)
+
+ lockhandle 
+------------
+ 1073741828
+(1 row)
+
+    name    |   lockid   
+------------+------------
+ range_a    | 1073741824
+ range_b    | 1073741825
+ range_c    | 1073741826
+ range_gap  | 1073741827
+ range_d    | 1073741828
+ range_last | 1999999999
+(6 rows)
+
+TRUNCATE TABLE

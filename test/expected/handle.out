@@ -1,0 +1,58 @@
+psql:test/sql/handle.sql:3: NOTICE:  Illegal lock handle
+ request 
+---------
+       5
+(1 row)
+
+psql:test/sql/handle.sql:4: NOTICE:  Illegal lock handle
+ request 
+---------
+       5
+(1 row)
+
+psql:test/sql/handle.sql:5: NOTICE:  Illegal lock handle
+ request 
+---------
+       5
+(1 row)
+
+psql:test/sql/handle.sql:6: NOTICE:  Illegal lock handle
+ request 
+---------
+       5
+(1 row)
+
+psql:test/sql/handle.sql:7: NOTICE:  Illegal lock handle
+ request 
+---------
+       5
+(1 row)
+
+psql:test/sql/handle.sql:8: NOTICE:  Illegal lock handle
+ release 
+---------
+       5
+(1 row)
+
+psql:test/sql/handle.sql:9: NOTICE:  Illegal lock handle
+ release 
+---------
+       5
+(1 row)
+
+psql:test/sql/handle.sql:10: NOTICE:  Illegal lock handle
+ release 
+---------
+       5
+(1 row)
+
+ request 
+---------
+       0
+(1 row)
+
+ release 
+---------
+       0
+(1 row)
+

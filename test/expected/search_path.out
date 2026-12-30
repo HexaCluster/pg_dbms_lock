@@ -1,0 +1,51 @@
+SET
+DROP SCHEMA
+DROP ROLE
+RESET
+TRUNCATE TABLE
+CREATE ROLE
+CREATE SCHEMA
+SET
+CREATE TYPE
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+SET
+ lockhandle 
+------------
+ 1073741824
+(1 row)
+
+RESET
+RESET
+ rolsuper 
+----------
+ f
+(1 row)
+
+       name       |   lockid   
+------------------+------------
+ search_path_lock | 1073741824
+(1 row)
+
+SET
+DROP SCHEMA
+RESET
+DROP ROLE
+CREATE SCHEMA
+ALTER EXTENSION
+ lockhandle 
+------------
+ 1073741825
+(1 row)
+
+       name        |   lockid   
+-------------------+------------
+ search_path_lock  | 1073741824
+ other_schema_lock | 1073741825
+(2 rows)
+
+ALTER EXTENSION
+DROP SCHEMA
+TRUNCATE TABLE

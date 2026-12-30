@@ -1,0 +1,18 @@
+psql:test/sql/release.sql:3: WARNING:  Do not own lock 555; cannot release
+ release 
+---------
+       4
+(1 row)
+
+psql:test/sql/release.sql:4: WARNING:  Do not own lock 1073741824; cannot release
+ release 
+---------
+       4
+(1 row)
+
+psql:test/sql/release.sql:7: NOTICE:  Parameter error
+ release 
+---------
+       3
+(1 row)
+
