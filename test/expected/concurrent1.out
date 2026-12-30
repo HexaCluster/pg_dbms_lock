@@ -1,0 +1,17 @@
+BEGIN
+ count 
+-------
+     0
+(1 row)
+
+ pg_sleep 
+----------
+ 
+(1 row)
+
+ lockhandle 
+------------
+ 1073741825
+(1 row)
+
+COMMIT
