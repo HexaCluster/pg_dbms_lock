@@ -1,0 +1,249 @@
+-- The expiration date was stored without time zone and compared in the time
+-- zone of each session. The existing values are converted using the time zone
+-- of the session that executes this script.
+ALTER TABLE dbms_lock.dbms_lock_allocated ALTER COLUMN expiration TYPE timestamp(0) with time zone;
+
+CREATE OR REPLACE FUNCTION dbms_lock.register_named_lock(
+	p_name varchar,				-- Name of the lock
+	p_expiration_secs integer)		-- Number of seconds before expiration
+    RETURNS bigint
+    SET search_path = pg_catalog, pg_temp
+    LANGUAGE PLPGSQL
+    AS $$
+DECLARE
+    v_lockid bigint;
+    start_id bigint := 1073741824; -- Lock ids associated to lock name must be taken from this value
+    last_id bigint := 1999999999;  -- up to this value
+BEGIN
+    -- Only one session at a time can search for a lock id and register it,
+    -- otherwise two names could receive the same lock id. The lock is
+    -- released at the end of the transaction of the background worker.
+    LOCK TABLE dbms_lock.dbms_lock_allocated IN SHARE ROW EXCLUSIVE MODE;
+
+    -- Verify if the lock name already exists
+    SELECT lockid INTO v_lockid FROM dbms_lock.dbms_lock_allocated WHERE name = p_name;
+
+    IF v_lockid IS NULL THEN
+	-- Get a new lock id based on lockid > start_id
+	SELECT max(lockid) + 1 INTO v_lockid FROM dbms_lock.dbms_lock_allocated;
+	IF v_lockid IS NULL THEN
+	    v_lockid := start_id;
+	ELSIF v_lockid > last_id THEN
+	    -- The end of the range is reached, reuse the first lock id
+	    -- that is not registered anymore.
+	    IF NOT EXISTS (SELECT 1 FROM dbms_lock.dbms_lock_allocated WHERE lockid = start_id) THEN
+		v_lockid := start_id;
+	    ELSE
+		SELECT min(a.lockid) + 1 INTO v_lockid
+		    FROM dbms_lock.dbms_lock_allocated a
+		    WHERE a.lockid >= start_id AND a.lockid < last_id
+			AND NOT EXISTS (SELECT 1 FROM dbms_lock.dbms_lock_allocated b WHERE b.lockid = a.lockid + 1);
+	    END IF;
+	    IF v_lockid IS NULL THEN
+		RAISE EXCEPTION 'no more lock identifier available in the range % to %', start_id, last_id;
+	    END IF;
+	END IF;
+	INSERT INTO dbms_lock.dbms_lock_allocated
+	    VALUES (p_name, v_lockid, clock_timestamp() + (p_expiration_secs::text || ' seconds')::interval);
+    ELSE
+	UPDATE dbms_lock.dbms_lock_allocated
+	    SET expiration = clock_timestamp() + (p_expiration_secs::text || ' seconds')::interval
+	    WHERE name = p_name;
+    END IF;
+
+    -- Cleanup named locks that have expired
+    DELETE FROM dbms_lock.dbms_lock_allocated WHERE expiration < clock_timestamp();
+
+    -- Always return the lock id stored for this name
+    RETURN v_lockid;
+END;
+$$;
+
+COMMENT ON FUNCTION dbms_lock.register_named_lock(varchar, integer)
+    IS 'Internal function used by dbms_lock.allocate_unique(), do not call it directly.';
+REVOKE ALL ON FUNCTION dbms_lock.register_named_lock FROM PUBLIC;
+
+CREATE OR REPLACE PROCEDURE dbms_lock.allocate_unique (
+	lockname IN varchar,
+	lockhandle INOUT varchar,
+	expiration_secs IN integer DEFAULT 864000)
+    SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    LANGUAGE PLPGSQL
+    AS $$
+DECLARE
+    query text;
+    bgschema name;
+    lockhandle_id bigint;
+    lockcookie_id bigint;
+    lockpid int;
+BEGIN
+    IF lockname IS NULL THEN
+	RAISE EXCEPTION 'Parameter error';
+    END IF;
+
+    -- This procedure is executed with the privileges of its owner, nothing
+    -- must be looked up through the search_path of the caller. pg_background
+    -- is relocatable, call its functions in the schema where it is installed
+    -- and with their exact signature.
+    SELECT n.nspname INTO bgschema
+	FROM pg_catalog.pg_extension e JOIN pg_catalog.pg_namespace n ON (n.oid = e.extnamespace)
+	WHERE e.extname = 'pg_background';
+    IF bgschema IS NULL THEN
+	RAISE EXCEPTION 'extension pg_background is not installed in this database';
+    END IF;
+
+    BEGIN
+        -- Create or refresh the entry in the dbms_lock.dbms_lock_allocated
+        -- table and remove the expired ones, in an autonomous transaction.
+        -- The lock id is chosen there and returned as result, a value read
+        -- in the snapshot of this transaction could be already used.
+        query := format('SELECT dbms_lock.register_named_lock(%L::pg_catalog.varchar, %L::pg_catalog.int4)', lockname, expiration_secs);
+        query := format('SELECT (h).pid, (h).cookie FROM %I.pg_background_launch(%L::pg_catalog.text, 0) as h', bgschema, query);
+        EXECUTE query INTO lockpid, lockcookie_id;
+        query := format('SELECT * FROM %I.pg_background_result(%s::pg_catalog.int4, %s::pg_catalog.int8) as (result pg_catalog.int8)', bgschema, lockpid, lockcookie_id);
+        EXECUTE query INTO lockhandle_id;
+
+	-- Set output parameter
+	lockhandle := lockhandle_id::varchar;
+    EXCEPTION
+      WHEN OTHERS THEN
+        RAISE EXCEPTION 'cannot register named dbms_lock advisory lock (%) into table dbms_lock.dbms_lock_allocated: %', lockname, SQLERRM;
+    END;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION dbms_lock.request(
+	id integer,				-- Numeric identifier of the lock
+	lockmode integer DEFAULT 6,			-- Locking mode requested for lock
+	timeout integer DEFAULT 32767,			-- Time in seconds to wait for successful conversion
+	release_on_commit boolean DEFAULT false		-- If TRUE, release lock automatically on COMMIT or ROLLBACK
+) RETURNS integer
+    LANGUAGE PLPGSQL
+    AS $$
+DECLARE
+    t_start timestamp with time zone := clock_timestamp();
+    ret boolean := false;
+    start_id int := 1073741824; -- Lock ids associated to lock name must be taken from this value
+BEGIN
+    IF id >= start_id THEN
+	RAISE NOTICE 'Parameter error';
+	return 3;
+    END IF;
+
+    -- We only support Exclusive and Shared locks
+    IF lockmode != 6 and lockmode != 4 THEN
+	RAISE NOTICE 'the DBMS_LOCK lock mode % is not supported', lockmode;
+	RETURN 3;
+    END IF;
+
+    -- Limit timeout possibility to MAXWAIT
+    IF timeout > 32767 THEN
+	RAISE NOTICE 'Parameter error';
+	return 3;
+    END IF;
+
+    IF EXISTS (SELECT objid FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objid = id AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) THEN
+        RAISE WARNING 'Already own lock specified by id or lockhandle';
+        RETURN 4;
+    END IF;
+    
+    LOOP
+	IF release_on_commit THEN
+	    IF lockmode = 4 THEN
+	        SELECT pg_try_advisory_xact_lock_shared(id) INTO ret;
+	    ELSE
+	        SELECT pg_try_advisory_xact_lock(id) INTO ret;
+	    END IF;
+	ELSE
+	    IF lockmode = 4 THEN
+	        SELECT pg_try_advisory_lock_shared(id) INTO ret;
+	    ELSE
+	        SELECT pg_try_advisory_lock(id) INTO ret;
+	    END IF;
+	END IF;
+        IF ret THEN
+	    -- Success
+            RETURN 0;
+        END IF;
+
+        IF (clock_timestamp() > t_start + (timeout||' seconds')::interval) THEN
+            -- The timeout exceeding
+	    RAISE WARNING 'Could not acquire advisory lock in % seconds', timeout;
+	    RETURN 1;
+        END IF;
+
+	-- The lock cannot be held, wait 10 ms and retry
+        PERFORM pg_sleep(0.01);
+    END LOOP;
+
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION dbms_lock.request(
+	lockhandle varchar,				-- Numeric identifier of the lock
+	lockmode integer DEFAULT 6,			-- Locking mode requested for lock
+	timeout integer DEFAULT 32767,			-- Time in seconds to wait for successful conversion
+	release_on_commit boolean DEFAULT false		-- If TRUE, release lock automatically on COMMIT or ROLLBACK
+) RETURNS integer
+    LANGUAGE PLPGSQL
+    AS $$
+DECLARE
+    t_start timestamp with time zone := clock_timestamp();
+    ret boolean := false;
+    start_id int := 1073741824; -- Lock ids associated to lock name must be taken from this value
+BEGIN
+    IF lockhandle::integer < start_id THEN
+	RAISE NOTICE 'Illegal lock handle';
+	return 5;
+    END IF;
+
+    -- We only support Exclusive and Shared locks
+    IF lockmode != 6 and lockmode != 4 THEN
+	RAISE NOTICE 'the DBMS_LOCK lock mode % is not supported', lockmode;
+	RETURN 3;
+    END IF;
+
+    -- Limit timeout possibility to MAXWAIT
+    IF timeout > 32767 THEN
+	RAISE NOTICE 'Parameter error';
+	return 3;
+    END IF;
+
+    IF EXISTS (SELECT objid FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objid = lockhandle::integer) THEN
+        RAISE WARNING 'Already own lock specified by id or lockhandle';
+        RETURN 4;
+    END IF;
+
+    LOOP
+	IF release_on_commit THEN
+	    IF lockmode = 4 THEN
+	        SELECT pg_try_advisory_xact_lock_shared(lockhandle::integer) INTO ret;
+	    ELSE
+	        SELECT pg_try_advisory_xact_lock(lockhandle::integer) INTO ret;
+	    END IF;
+	ELSE
+	    IF lockmode = 4 THEN
+	        SELECT pg_try_advisory_lock_shared(lockhandle::integer) INTO ret;
+	    ELSE
+	        SELECT pg_try_advisory_lock(lockhandle::integer) INTO ret;
+	    END IF;
+	END IF;
+
+        IF ret THEN
+	    -- Success
+            RETURN 0;
+        END IF;
+
+        IF (clock_timestamp() > t_start + (timeout||' seconds')::interval) THEN
+            -- The timeout exceeding
+	    RAISE WARNING 'Could not acquire advisory lock in % seconds', timeout;
+	    RETURN 1;
+        END IF;
+
+	-- The lock cannot be held, wait 10 ms and retry
+        PERFORM pg_sleep(0.01);
+    END LOOP;
+
+END;
+$$;
